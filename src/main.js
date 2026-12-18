@@ -1,4 +1,4 @@
-import { createProgramInfo, createBufferInfoFromArrays, setBuffersAndAttributes, setUniforms, drawBufferInfo } from 'twgl.js'
+import { createProgramInfo, createBufferInfoFromArrays, createTexture, resizeTexture, setBuffersAndAttributes, setUniforms, drawBufferInfo } from 'twgl.js'
 import 'rvfc-polyfill'
 import { fragmentShader, vertexShader } from './shaders.js'
 
@@ -6,30 +6,40 @@ export default class VideoDeband {
   canvas = document.createElement('canvas')
   gl
   texture
+  source
+  programInfo
+  bufferInfo
+  settings = { threshold: 88, range: 17, iterations: 4, grain: 12 }
 
   destroyed = false
 
   /**
-   * @param {HTMLVideoElement} video
+   * @param {TexImageSource} source a video renders every frame, any other source renders once
    * @param {WebGLContextAttributes} [options]
+   * @param {Partial<VideoDeband['settings']>} [settings] integer deband settings, iterations is 1 to 16
    **/
-  constructor (video, options = { alpha: false, powerPreference: 'high-performance', desynchronized: true }) {
-    if (!video) throw new Error('Video element required')
+  constructor (source, options = { alpha: false, powerPreference: 'high-performance' }, settings = {}) {
+    if (!source) throw new Error('Source required')
+    this.source = source
+    // A 0x0 canvas means that no frame is rendered yet.
+    this.canvas.width = 0
+    this.canvas.height = 0
     this.gl = /** @type {WebGL2RenderingContext} */(this.canvas.getContext('webgl2', options))
     if (!this.gl) throw new Error('WebGL2 not supported')
-    this.texture = this.gl.createTexture()
+    this.texture = createTexture(this.gl, { wrap: this.gl.CLAMP_TO_EDGE, minMag: this.gl.LINEAR, auto: false })
 
-    const programInfo = createProgramInfo(this.gl, [vertexShader, fragmentShader])
-    this.gl.useProgram(programInfo.program)
+    this.programInfo = createProgramInfo(this.gl, [vertexShader, fragmentShader])
+    this.gl.useProgram(this.programInfo.program)
+    this.update(settings)
 
-    const bufferInfo = createBufferInfoFromArrays(this.gl, {
+    this.bufferInfo = createBufferInfoFromArrays(this.gl, {
       position: {
-        numComponents: 3,
+        numComponents: 2,
         data: [
-          -1, -1, 0,
-          1, -1, 0,
-          -1, 1, 0,
-          1, 1, 0
+          -1, -1,
+          1, -1,
+          -1, 1,
+          1, 1
         ]
       },
       uv: {
@@ -40,53 +50,61 @@ export default class VideoDeband {
           0, 0,
           1, 0
         ]
-      },
-      indices: {
-        numComponents: 1,
-        data: [
-          0, 1, 2,
-          2, 1, 3
-        ]
       }
     })
-    setBuffersAndAttributes(this.gl, programInfo, bufferInfo)
+    setBuffersAndAttributes(this.gl, this.programInfo, this.bufferInfo)
 
-    this.gl.bindTexture(this.gl.TEXTURE_2D, this.texture)
-
-    this.gl.texParameteri(this.gl.TEXTURE_2D, this.gl.TEXTURE_WRAP_S, this.gl.CLAMP_TO_EDGE)
-    this.gl.texParameteri(this.gl.TEXTURE_2D, this.gl.TEXTURE_WRAP_T, this.gl.CLAMP_TO_EDGE)
-    this.gl.texParameteri(this.gl.TEXTURE_2D, this.gl.TEXTURE_MIN_FILTER, this.gl.LINEAR)
-    this.gl.texParameteri(this.gl.TEXTURE_2D, this.gl.TEXTURE_MAG_FILTER, this.gl.LINEAR)
-
-    const resizeVideo = (/** @type {number} */ width, /** @type {number} */ height) => {
+    const resize = (/** @type {number} */ width, /** @type {number} */ height) => {
+      if (width === this.canvas.width && height === this.canvas.height) return
       this.canvas.width = width
       this.canvas.height = height
 
       this.canvas.style.aspectRatio = `${width} / ${height}`
 
       this.gl.viewport(0, 0, width, height)
-      this.gl.texImage2D(this.gl.TEXTURE_2D, 0, this.gl.RGBA, width, height, 0, this.gl.RGBA, this.gl.UNSIGNED_BYTE, null)
+      resizeTexture(this.gl, this.texture, {}, width, height)
 
-      setUniforms(programInfo, { texture_size: [width, height] })
+      setUniforms(this.programInfo, { texture_size: [width, height] })
     }
 
-    /**
-     * @param {number} _
-     * @param {{height: number, width: number}} metadata
-     */
-    const animateScene = (_, { height, width }) => {
-      if (this.destroyed) return
-      if (height !== this.canvas.height || width !== this.canvas.width) resizeVideo(width, height)
-      this.gl.texSubImage2D(this.gl.TEXTURE_2D, 0, 0, 0, width, height, this.gl.RGBA, this.gl.UNSIGNED_BYTE, video)
+    if (source instanceof HTMLVideoElement) {
+      /**
+       * @param {number} _
+       * @param {{height: number, width: number}} metadata
+       */
+      const animateScene = (_, { height, width }) => {
+        if (this.destroyed) return
+        resize(width, height)
+        this.render()
 
-      setUniforms(programInfo, { random: Math.random() })
+        source.requestVideoFrameCallback(animateScene)
+      }
 
-      drawBufferInfo(this.gl, bufferInfo, this.gl.TRIANGLE_STRIP)
-
-      video.requestVideoFrameCallback(animateScene)
+      source.requestVideoFrameCallback(animateScene)
+    } else {
+      // @ts-expect-error cleaner than in checks
+      resize(source.naturalWidth ?? source.displayWidth ?? source.width, source.naturalHeight ?? source.displayHeight ?? source.height)
+      this.render()
     }
+  }
 
-    video.requestVideoFrameCallback(animateScene)
+  render () {
+    if (this.destroyed || !this.canvas.width) return
+    this.gl.texSubImage2D(this.gl.TEXTURE_2D, 0, 0, 0, this.canvas.width, this.canvas.height, this.gl.RGBA, this.gl.UNSIGNED_BYTE, this.source)
+
+    setUniforms(this.programInfo, { random: Math.random() })
+
+    drawBufferInfo(this.gl, this.bufferInfo, this.gl.TRIANGLE_STRIP)
+  }
+
+  /**
+   * Change the deband settings and redraw the current frame.
+   * @param {Partial<VideoDeband['settings']>} settings integer deband settings, iterations is 1 to 16
+   */
+  update (settings) {
+    this.settings = { ...this.settings, ...settings }
+    setUniforms(this.programInfo, this.settings)
+    this.render()
   }
 
   getStream () {

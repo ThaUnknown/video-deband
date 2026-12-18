@@ -12,8 +12,8 @@ importers:
         specifier: ^1.0.7
         version: 1.0.7
       twgl.js:
-        specifier: ^5.5.4
-        version: 5.5.4
+        specifier: ^7.0.5
+        version: 7.0.5
     devDependencies:
       vite:
         specifier: ^3.0.2
@@ -196,8 +196,8 @@ packages:
     resolution: {integrity: sha512-ot0WnXS9fgdkgIcePe6RHNk1WA8+muPa6cSjeR3V8K27q9BB1rTE3R1p7Hv0z1ZyAc8s6Vvv8DIyWf681MAt0w==}
     engines: {node: '>= 0.4'}
 
-  twgl.js@5.5.4:
-    resolution: {integrity: sha512-6kFOmijOpmblTN9CCwOTCxK4lPg7rCyQjLuub6EMOlEp89Ex6yUcsMjsmH7andNPL2NE3XmHdqHeP5gVKKPhxw==}
+  twgl.js@7.0.5:
+    resolution: {integrity: sha512-M3y6oxcVOSvUmOg5lkiLwY90lvoB4++sdi2SFryfrGxG1qCcQINFRImE9xVg+Vc3JwSn8ZxlLcBpcyxDy9VvSQ==}
 
   vite@3.0.2:
     resolution: {integrity: sha512-TAqydxW/w0U5AoL5AsD9DApTvGb2iNbGs3sN4u2VdT1GFkQVUfgUldt+t08TZgi23uIauh1TUOQJALduo9GXqw==}
@@ -344,7 +344,7 @@ snapshots:
 
   supports-preserve-symlinks-flag@1.0.0: {}
 
-  twgl.js@5.5.4: {}
+  twgl.js@7.0.5: {}
 
   vite@3.0.2:
     dependencies:

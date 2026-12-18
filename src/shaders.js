@@ -1,11 +1,11 @@
 export const vertexShader = /* glsl */`
-attribute vec4 position;
+attribute vec2 position;
 attribute vec2 uv;
 varying vec2 pos;
 void main()
 {
   pos = uv;
-  gl_Position = vec4(position.x, position.y, position.z, 1.0);
+  gl_Position = vec4(position, 0.0, 1.0);
 }
 `
 
@@ -16,10 +16,13 @@ uniform vec2 texture_size;
 varying vec2 pos;
 uniform float random;
 
-#define THRESHOLD 88
-#define RANGE 17
-#define ITERATIONS 4
-#define GRAIN 12
+uniform float threshold;
+uniform float range;
+uniform int iterations;
+uniform float grain;
+
+// GLSL ES 1.00 loops need a constant bound.
+#define MAX_ITERATIONS 16
 
 float mod289(float x)  { return x - floor(x / 289.0) * 289.0; }
 float permute(float x) { return mod289((34.0*x + 1.0) * x); }
@@ -56,11 +59,12 @@ void main ()
   // Sample the source pixel
   vec4 col = texture2D(u_texture, pos);
 
-  for (int i = 1; i <= ITERATIONS; i++) {
+  for (int i = 1; i <= MAX_ITERATIONS; i++) {
+    if (i > iterations) break;
     // Use the average instead if the difference is below the threshold
-    vec4 avg = average(u_texture, pos, float(i * RANGE), h);
+    vec4 avg = average(u_texture, pos, float(i) * range, h);
     vec4 diff = abs(col - avg);
-    col = mix(avg, col, step(vec4(float(THRESHOLD) / (float(i) * 16384.0)), diff));
+    col = mix(avg, col, step(vec4(threshold / (float(i) * 16384.0)), diff));
   }
 
   // Add some random noise to the output
@@ -68,7 +72,7 @@ void main ()
   noise.x = rand(h); h = permute(h);
   noise.y = rand(h); h = permute(h);
   noise.z = rand(h); h = permute(h);
-  col.rgb += (float(GRAIN)/8192.0) * (noise - vec3(0.5));
+  col.rgb += (grain/8192.0) * (noise - vec3(0.5));
 
   gl_FragColor = col;
 }
